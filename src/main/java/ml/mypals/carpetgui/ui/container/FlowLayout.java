@@ -5,10 +5,14 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.Consumer;
+import java.util.function.Predicate;
 import ml.mypals.carpetgui.ui.base.BaseParentUIComponent;
 import ml.mypals.carpetgui.ui.core.HorizontalAlignment;
 import ml.mypals.carpetgui.ui.core.Insets;
 import ml.mypals.carpetgui.ui.core.OwoUIGraphics;
+import ml.mypals.carpetgui.ui.core.ParentUIComponent;
+import ml.mypals.carpetgui.ui.core.PositionedRectangle;
 import ml.mypals.carpetgui.ui.core.Size;
 import ml.mypals.carpetgui.ui.core.Sizing;
 import ml.mypals.carpetgui.ui.core.UIComponent;
@@ -17,6 +21,7 @@ import ml.mypals.carpetgui.ui.util.Observable;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import org.apache.commons.lang3.mutable.MutableInt;
+import org.jetbrains.annotations.Nullable;
 
 public class FlowLayout extends BaseParentUIComponent {
    protected final List<UIComponent> children = new ArrayList();
@@ -24,6 +29,8 @@ public class FlowLayout extends BaseParentUIComponent {
    protected final Algorithm algorithm;
    protected Size contentSize;
    protected Observable<Integer> gap;
+   protected @Nullable PositionedRectangle cullingViewport;
+   protected List<UIComponent> unculledChildren = List.of();
 
    protected FlowLayout(Sizing horizontalSizing, Sizing verticalSizing, Algorithm algorithm) {
       super(horizontalSizing, verticalSizing);
@@ -44,6 +51,9 @@ public class FlowLayout extends BaseParentUIComponent {
 
    public void layout(Size space) {
       this.algorithm.layout(this);
+      if (this.cullingViewport != null) {
+         this.unculledChildren = List.of();
+      }
    }
 
    public FlowLayout child(UIComponent child) {
@@ -102,9 +112,98 @@ public class FlowLayout extends BaseParentUIComponent {
       return (Integer)this.gap.get();
    }
 
+   public FlowLayout cullOutside(@Nullable PositionedRectangle viewport) {
+      this.cullingViewport = viewport;
+      this.unculledChildren = List.of();
+      return this;
+   }
+
+   private static boolean overlaps(UIComponent child, int minY, int maxY, PositionedRectangle viewport) {
+      return child.carpetGUI$y() < maxY && child.carpetGUI$y() + child.carpetGUI$height() > minY
+         && child.carpetGUI$x() < viewport.carpetGUI$x() + viewport.carpetGUI$width() && child.carpetGUI$x() + child.carpetGUI$width() > viewport.carpetGUI$x();
+   }
+
+   protected void updateChildren(float delta, int mouseX, int mouseY) {
+      PositionedRectangle viewport = this.cullingViewport;
+      if (viewport == null) {
+         super.updateChildren(delta, mouseX, mouseY);
+         return;
+      }
+
+      int height = viewport.carpetGUI$height();
+      int minY = viewport.carpetGUI$y() - height;
+      int maxY = viewport.carpetGUI$y() + height * 2;
+      List<UIComponent> previous = this.unculledChildren;
+      List<UIComponent> current = new ArrayList<>();
+      for(int i = 0; i < this.children.size(); ++i) {
+         UIComponent child = this.children.get(i);
+         if (overlaps(child, minY, maxY, viewport)) {
+            child.carpetGUI$update(delta, mouseX, mouseY);
+            current.add(child);
+         }
+      }
+
+      for(UIComponent child : previous) {
+         if (!current.contains(child)) {
+            child.carpetGUI$update(delta, Integer.MIN_VALUE, Integer.MIN_VALUE);
+         }
+      }
+
+      this.unculledChildren = current;
+   }
+
+   public @Nullable UIComponent childAt(int x, int y) {
+      if (this.cullingViewport == null) {
+         return super.childAt(x, y);
+      }
+
+      for(int i = this.unculledChildren.size() - 1; i >= 0; --i) {
+         UIComponent child = this.unculledChildren.get(i);
+         if (child.carpetGUI$isInBoundingBox((double)x, (double)y)) {
+            return child instanceof ParentUIComponent parent ? parent.childAt(x, y) : child;
+         }
+      }
+
+      return this.carpetGUI$isInBoundingBox((double)x, (double)y) ? this : null;
+   }
+
+   public void forEachDescendantWhere(Consumer<UIComponent> action, Predicate<UIComponent> condition) {
+      if (this.cullingViewport == null) {
+         super.forEachDescendantWhere(action, condition);
+         return;
+      }
+
+      action.accept(this);
+      for(UIComponent child : this.unculledChildren) {
+         if (condition.test(child)) {
+            if (child instanceof ParentUIComponent parent) {
+               parent.forEachDescendantWhere(action, condition);
+            } else {
+               action.accept(child);
+            }
+         }
+      }
+   }
+
    public void carpetGUI$draw(OwoUIGraphics graphics, int mouseX, int mouseY, float partialTicks, float delta) {
       super.carpetGUI$draw(graphics, mouseX, mouseY, partialTicks, delta);
-      this.drawChildren(graphics, mouseX, mouseY, partialTicks, delta, this.children);
+      PositionedRectangle viewport = this.cullingViewport;
+      if (viewport == null) {
+         this.drawChildren(graphics, mouseX, mouseY, partialTicks, delta, this.children);
+         return;
+      }
+
+      int minY = viewport.carpetGUI$y();
+      int maxY = minY + viewport.carpetGUI$height();
+      List<UIComponent> visible = new ArrayList<>();
+      for(int i = 0; i < this.children.size(); ++i) {
+         UIComponent child = this.children.get(i);
+         if (overlaps(child, minY, maxY, viewport)) {
+            visible.add(child);
+         }
+      }
+
+      this.drawChildren(graphics, mouseX, mouseY, partialTicks, delta, visible);
    }
 
    public MutableComponent carpetGUI$inspectorDescriptor() {

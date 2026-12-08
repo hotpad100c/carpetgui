@@ -130,6 +130,7 @@ public class RulesEditScreen extends BaseOwoScreen<FlowLayout> {
       this.rulesListLayout = UIContainers.verticalFlow(Sizing.fill(99), Sizing.content());
       this.rulesScroll = UIContainers.<FlowLayout>verticalScroll(Sizing.fill(100), Sizing.fill(90), this.rulesListLayout);
       this.rulesScroll.scrollbar(ScrollContainer.Scrollbar.flat(Color.WHITE));
+      this.rulesListLayout.cullOutside(this.rulesScroll);
       leftPanel.child(this.rulesScroll);
       this.rightPanel = UIContainers.verticalFlow(Sizing.fill(CarpetGUIConfigManager.categoryPanelWidth), Sizing.fill(100));
       rightPanel.padding(Insets.of(5));

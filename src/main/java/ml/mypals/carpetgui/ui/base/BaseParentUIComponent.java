@@ -50,7 +50,7 @@ public abstract class BaseParentUIComponent extends BaseUIComponent implements P
    }
 
    public final void carpetGUI$update(float delta, int mouseX, int mouseY) {
-      ParentUIComponent.super.carpetGUI$update(delta, mouseX, mouseY);
+      this.updateChildren(delta, mouseX, mouseY);
       super.carpetGUI$update(delta, mouseX, mouseY);
       this.parentUpdate(delta, mouseX, mouseY);
       if (this.taskQueue != null) {
@@ -58,6 +58,10 @@ public abstract class BaseParentUIComponent extends BaseUIComponent implements P
          this.taskQueue.clear();
       }
 
+   }
+
+   protected void updateChildren(float delta, int mouseX, int mouseY) {
+      ParentUIComponent.super.carpetGUI$update(delta, mouseX, mouseY);
    }
 
    protected void parentUpdate(float delta, int mouseX, int mouseY) {
